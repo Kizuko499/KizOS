@@ -1,0 +1,62 @@
+#!/bin/bash
+# kizos-nightlight — Night Light KizOS lewat gamma xrandr.
+# Konfigurasi ditulis halaman Layar di Pengaturan ke
+# ~/.config/kizos/nightlight.conf (enabled, warmth, sched, from, to).
+# Mode: apply (terapkan sesuai enabled), off (gamma normal), tick
+# (dipanggil timer tiap menit: terapkan hanya di dalam jendela jadwal).
+CONF="$HOME/.config/kizos/nightlight.conf"
+
+get() { grep -E "^$1=" "$CONF" 2>/dev/null | head -n 1 | cut -d= -f2-; }
+
+OUT=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}')
+[ -n "$OUT" ] || exit 0
+
+apply_gamma() {
+    local w=${1:-60}
+    local g b
+    g=$(awk -v w="$w" 'BEGIN{printf "%.2f", 1 - 0.30*w/100}')
+    b=$(awk -v w="$w" 'BEGIN{printf "%.2f", 1 - 0.55*w/100}')
+    xrandr --output "$OUT" --gamma "1.00:$g:$b" 2>/dev/null
+}
+
+off() { xrandr --output "$OUT" --gamma 1:1:1 2>/dev/null; }
+
+mins() { echo $((10#${1%:*} * 60 + 10#${1#*:})); }
+
+case "${1:-apply}" in
+    off)
+        off
+        ;;
+    apply)
+        if [ "$(get enabled)" = "1" ]; then
+            apply_gamma "$(get warmth)"
+        else
+            off
+        fi
+        ;;
+    tick)
+        if [ "$(get enabled)" != "1" ]; then
+            off
+            exit 0
+        fi
+        if [ "$(get sched)" = "1" ]; then
+            now=$(mins "$(date +%H:%M)")
+            from=$(mins "$(get from)")
+            to=$(mins "$(get to)")
+            inwin=0
+            if [ "$from" -lt "$to" ]; then
+                if [ "$now" -ge "$from" ] && [ "$now" -lt "$to" ]; then inwin=1; fi
+            else
+                if [ "$now" -ge "$from" ] || [ "$now" -lt "$to" ]; then inwin=1; fi
+            fi
+            if [ "$inwin" = "1" ]; then
+                apply_gamma "$(get warmth)"
+            else
+                off
+            fi
+        else
+            apply_gamma "$(get warmth)"
+        fi
+        ;;
+esac
+exit 0

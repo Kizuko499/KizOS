@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# kizos-settings — Panel pengaturan cepat KizOS (GUI zenity)
+# Renderer GTK dipaksa ke cairo (lihat catatan di kizos-store).
+export GSK_RENDERER="${GSK_RENDERER:-cairo}"
+set -u
+
+while true; do
+    STATE=$(/usr/local/bin/kizos-fx status)
+    GLASS=$(echo "$STATE" | grep -oE 'GLASS=[01]' | cut -d= -f2)
+    ANIM=$(echo "$STATE" | grep -oE 'ANIM=[01]' | cut -d= -f2)
+    [ "$GLASS" = 1 ] && GLASS_LABEL="Liquid Glass: AKTIF" || GLASS_LABEL="Liquid Glass: mati"
+    [ "$ANIM" = 1 ] && ANIM_LABEL="Animasi: AKTIF" || ANIM_LABEL="Animasi: mati"
+    ISLAND_FILE="$HOME/.config/autostart/kizos-island.desktop"
+    if [ -f "$ISLAND_FILE" ]; then ISLAND_LABEL="Dynamic Island: AKTIF"; else ISLAND_LABEL="Dynamic Island: mati"; fi
+
+    CHOICE=$(zenity --list --title="KizOS Settings" --width=420 --height=580 \
+        --text="Pengaturan tampilan & efek KizOS" --column="Pengaturan" \
+        "Tema Gelap" "Tema Terang" \
+        "$GLASS_LABEL" "$ANIM_LABEL" \
+        "Mode Ringan (semua efek mati)" \
+        "$ISLAND_LABEL" \
+        "API Key Agen AI (ChatGPT/Claude/Gemini)…" \
+        "Wallpaper: Galeri Bawaan" \
+        "Wallpaper: Pilih Foto Sendiri" \
+        "Live Wallpaper: Pilih Video" \
+        "Live Wallpaper: Matikan" \
+        "Info GPU & Driver" 2>/dev/null) || exit 0
+
+    case "$CHOICE" in
+        "Tema Gelap")  /usr/local/bin/kizos-theme-dark ;;
+        "Tema Terang") /usr/local/bin/kizos-theme-light ;;
+        "Liquid Glass: AKTIF") /usr/local/bin/kizos-fx lite ;;
+        "Liquid Glass: mati")  /usr/local/bin/kizos-fx glass ;;
+        "Animasi: AKTIF") /usr/local/bin/kizos-fx anim-off ;;
+        "Animasi: mati")  /usr/local/bin/kizos-fx anim-on ;;
+        "Mode Ringan (semua efek mati)") /usr/local/bin/kizos-fx light ;;
+        "Dynamic Island: AKTIF")
+            pkill -f 'kizos-island' 2>/dev/null
+            [ -f "$ISLAND_FILE" ] && mv "$ISLAND_FILE" "$ISLAND_FILE.disabled" ;;
+        "Dynamic Island: mati")
+            [ -f "$ISLAND_FILE.disabled" ] && mv "$ISLAND_FILE.disabled" "$ISLAND_FILE"
+            pgrep -f 'kizos-island' >/dev/null || (nohup /usr/local/bin/kizos-island >/dev/null 2>&1 &) ;;
+        "API Key Agen AI (ChatGPT/Claude/Gemini)…")
+            PROV=$(zenity --list --title="API Key Agen AI" --text="Pilih provider yang mau diisi/diubah API key-nya.
+Key tersimpan LOKAL di ~/.config/kizos/ai-keys.conf (izin 600)
+dan hanya dikirim ke provider saat agen dijalankan dari Dynamic Island." --column="Provider" --hide-header "ChatGPT (OpenAI)" "Claude (Anthropic)" "Gemini (Google)" 2>/dev/null)
+            case "$PROV" in
+                "ChatGPT (OpenAI)") KEYNAME=OPENAI_API_KEY ;;
+                "Claude (Anthropic)") KEYNAME=ANTHROPIC_API_KEY ;;
+                "Gemini (Google)") KEYNAME=GEMINI_API_KEY ;;
+                *) KEYNAME= ;;
+            esac
+            if [ -n "$KEYNAME" ]; then
+                NEWKEY=$(zenity --password --title="API Key $PROV" --text="Tempel API key $PROV kamu:" 2>/dev/null)
+                if [ -n "$NEWKEY" ]; then
+                    mkdir -p "$HOME/.config/kizos"
+                    KF="$HOME/.config/kizos/ai-keys.conf"
+                    touch "$KF"; chmod 600 "$KF"
+                    grep -v "^$KEYNAME=" "$KF" > "$KF.tmp" 2>/dev/null || true
+                    printf '%s=%s\n' "$KEYNAME" "$NEWKEY" >> "$KF.tmp"
+                    mv "$KF.tmp" "$KF"; chmod 600 "$KF"
+                    zenity --info --text="API key $PROV tersimpan. Buka Dynamic Island untuk menjalankan agen." 2>/dev/null
+                fi
+            fi ;;
+        "Wallpaper: Galeri Bawaan") /usr/local/bin/kizos-wallpaper gallery ;;
+        "Wallpaper: Pilih Foto Sendiri") /usr/local/bin/kizos-wallpaper pick-image ;;
+        "Live Wallpaper: Pilih Video") /usr/local/bin/kizos-wallpaper pick-video ;;
+        "Live Wallpaper: Matikan") /usr/local/bin/kizos-wallpaper stop-live ;;
+        "Info GPU & Driver")
+            /usr/local/bin/kizos-gpu-setup --report 2>/dev/null | tail -n +2 > /tmp/kizos-gpu-report.txt
+            zenity --text-info --title="Info GPU & Driver" --width=640 --height=420 \
+                --filename=/tmp/kizos-gpu-report.txt 2>/dev/null ;;
+        *) exit 0 ;;
+    esac
+done

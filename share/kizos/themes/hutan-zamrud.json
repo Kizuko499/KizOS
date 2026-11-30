@@ -1,0 +1,8 @@
+{
+  "name": "Hutan Zamrud",
+  "mode": "dark",
+  "wallpaper": ["#052e16", "#166534", "#4ade80"],
+  "accent": "#10b981",
+  "dockStart": [6, 40, 24, 150],
+  "dockEnd": [6, 40, 24, 110]
+}

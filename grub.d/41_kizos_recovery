@@ -1,0 +1,50 @@
+#!/bin/sh
+# Entri boot pemulihan KizOS untuk grub-mkconfig: kernel yang sama
+# dengan entri utama, ditambah parameter "kizos.recovery". Parameter
+# itu memicu kizos-recovery.service di awal boot untuk memulihkan
+# snapshot terakhir sebelum desktop mulai. Baris initrd hanya ditulis
+# bila berkas initramfs memang ada, dan argumen root menyesuaikan:
+# tanpa initramfs kernel tidak bisa menerjemahkan root=UUID= (panik
+# VFS, terbukti di disk uji 27 Nov 2026), jadi dipakai nama perangkat.
+set -e
+
+kernel=$(ls /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n 1)
+[ -n "$kernel" ] || exit 0
+kbase=$(basename "$kernel")
+suffix=${kbase#vmlinuz-}
+
+# UUID root dari fstab target (ditulis installer sebelum grub-mkconfig),
+# cadangan dari findmnt bila fstab belum ada.
+rootuuid=$(awk '$2 == "/" && $1 ~ /^UUID=/ { sub(/^UUID=/, "", $1); print $1; exit }' /etc/fstab 2>/dev/null)
+[ -n "$rootuuid" ] || rootuuid=$(findmnt -no UUID / 2>/dev/null || true)
+[ -n "$rootuuid" ] || exit 0
+
+ucode=""
+for u in /boot/intel-ucode.img /boot/amd-ucode.img; do
+  [ -f "$u" ] && ucode="/boot/$(basename "$u")"
+done
+
+initrd="/boot/initramfs-${suffix}.img"
+[ -f "$initrd" ] || initrd="/boot/initramfs-linux.img"
+initrdline=""
+rootarg="root=UUID=${rootuuid}"
+if [ -f "$initrd" ]; then
+  initrdline="	initrd	${ucode} ${initrd}"
+else
+  src=$(findmnt -no SOURCE / 2>/dev/null || true)
+  [ -n "$src" ] && rootarg="root=${src}"
+fi
+
+cat <<EOF
+menuentry 'KizOS (Pemulihan Snapshot)' --class arch --class gnu-linux --class gnu --class os {
+	load_video
+	set gfxpayload=keep
+	insmod gzio
+	insmod part_gpt
+	insmod ext2
+	search --no-floppy --fs-uuid --set=root ${rootuuid}
+	echo	'Memuat KizOS dalam mode pemulihan snapshot...'
+	linux	/boot/${kbase} ${rootarg} rw kizos.recovery
+${initrdline}
+}
+EOF

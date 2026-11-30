@@ -1,0 +1,14 @@
+#!/bin/bash
+# KizOS: ganti tema ke Dark (WhiteSur-Dark + KizMac-Dark)
+sed -i 's/^theme=WhiteSur$/theme=WhiteSurDark/' ~/.config/Kvantum/kvantum.kvconfig
+for f in ~/.config/gtk-3.0/settings.ini ~/.config/gtk-4.0/settings.ini; do
+  sed -i 's/WhiteSur-Light/WhiteSur-Dark/; s/^gtk-icon-theme-name=WhiteSur$/gtk-icon-theme-name=WhiteSur-dark/; s/gtk-application-prefer-dark-theme=0/gtk-application-prefer-dark-theme=1/' "$f"
+done
+sed -i 's/icon_theme=WhiteSur$/icon_theme=WhiteSur-dark/' ~/.config/lxqt/lxqt.conf
+sed -i 's/^theme=light$/theme=dark/' ~/.config/lxqt/lxqt.conf
+sed -i 's|<name>KizMac</name>|<name>KizMac-Dark</name>|' ~/.config/openbox/rc.xml
+openbox --reconfigure
+pcmanfm-qt --profile=lxqt --set-wallpaper /usr/share/backgrounds/kizos-dark.jpg
+sed -i 's|kizos-light.jpg|kizos-dark.jpg|' ~/.config/pcmanfm-qt/lxqt/settings.conf
+pkill -x lxqt-panel; (lxqt-panel >/dev/null 2>&1 &)
+echo "Tema Dark aktif. Aplikasi Qt/GTK yang sudah terbuka perlu dibuka ulang agar ikut berubah."

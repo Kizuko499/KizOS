@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# kizos-fx — Pengatur efek visual KizOS (Liquid Glass + animasi)
+#
+# Keadaan disimpan di ~/.config/kizos/fx.conf (GLASS=0/1, ANIM=0/1).
+#   kizos-fx glass     Liquid Glass ON  (picom GLX + blur dual_kawase)
+#   kizos-fx lite      Liquid Glass OFF (picom xrender, tanpa blur — ringan)
+#   kizos-fx anim-on   Animasi ON  (fading picom + zoom ikon dock)
+#   kizos-fx anim-off  Animasi OFF (tanpa fading, dock tanpa zoom)
+#   kizos-fx light     Mode ringan total (lite + animasi mati)
+#   kizos-fx status    Tampilkan keadaan saat ini
+set -u
+CONF_DIR="$HOME/.config/kizos"
+CONF="$CONF_DIR/fx.conf"
+PICOM_CONF="$HOME/.config/picom/picom.conf"
+GLASS=1
+ANIM=1
+mkdir -p "$CONF_DIR" "$HOME/.config/picom"
+[ -f "$CONF" ] && . "$CONF"
+
+save() { printf 'GLASS=%s\nANIM=%s\n' "$GLASS" "$ANIM" > "$CONF"; }
+
+render_picom() {
+    local backend blur fading fade_step panel_opacity term_rule
+    if [ "$GLASS" = 1 ]; then
+        backend=glx
+        # blur-background WAJIB true — tanpa itu picom tidak pernah
+        # menggambar blur (bug v0.3–v0.5.1: "glass" hanya panel 85%).
+        blur='blur-background = true;
+blur-method = "dual_kawase";
+blur-strength = 12;
+blur-background-exclude = [ "window_type = '"'"'desktop'"'"'" ];'
+        panel_opacity=75
+        term_rule=', "88:class_g = '"'"'qterminal'"'"'"'
+    else
+        backend=xrender
+        blur=''
+        panel_opacity=92
+        term_rule=''
+    fi
+    if [ "$ANIM" = 1 ]; then
+        fading=true; fade_step=0.05
+    else
+        fading=false; fade_step=0.99
+    fi
+    cat > "$PICOM_CONF" <<EOF
+# Dihasilkan oleh kizos-fx — ubah lewat KizOS Settings, bukan manual.
+backend = "$backend";
+vsync = true;
+$blur
+corner-radius = 12;
+rounded-corners-exclude = [ "window_type = 'dock'", "window_type = 'desktop'", "class_g = 'kizos-island'" ];
+shadow = true;
+shadow-radius = 16;
+shadow-opacity = 0.32;
+shadow-offset-x = -10;
+shadow-offset-y = -10;
+shadow-exclude = [ "window_type = 'dock'", "window_type = 'desktop'", "class_g = 'lxqt-panel'", "class_g = 'kizos-island'" ];
+opacity-rule = [ "$panel_opacity:class_g = 'lxqt-panel'"$term_rule ];
+fading = $fading;
+fade-in-step = $fade_step;
+fade-out-step = $fade_step;
+EOF
+}
+
+apply() {
+    render_picom
+    if command -v dconf >/dev/null 2>&1; then
+        if [ "$ANIM" = 1 ]; then
+            dconf write /net/launchpad/plank/docks/dock1/zoom-enabled true
+        else
+            dconf write /net/launchpad/plank/docks/dock1/zoom-enabled false
+        fi
+    fi
+    if [ -n "${DISPLAY:-}" ]; then
+        pkill -x picom 2>/dev/null || true
+        sleep 1
+        picom -b 2>/dev/null || true
+    fi
+    save
+    echo "Efek diterapkan: GLASS=$GLASS ANIM=$ANIM"
+}
+
+case "${1:-status}" in
+    glass)    GLASS=1; apply ;;
+    lite)     GLASS=0; apply ;;
+    anim-on)  ANIM=1; apply ;;
+    anim-off) ANIM=0; apply ;;
+    light)    GLASS=0; ANIM=0; apply ;;
+    status)   echo "GLASS=$GLASS ANIM=$ANIM" ;;
+    *) echo "Pemakaian: kizos-fx glass|lite|anim-on|anim-off|light|status" >&2; exit 2 ;;
+esac

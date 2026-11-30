@@ -1,0 +1,8 @@
+{
+  "name": "Kaca Gelap",
+  "mode": "dark",
+  "wallpaper": ["#0f2027", "#203a43", "#2c5364"],
+  "accent": "#0a84ff",
+  "dockStart": [20, 20, 28, 165],
+  "dockEnd": [20, 20, 28, 130]
+}

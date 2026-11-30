@@ -1,0 +1,41 @@
+#!/bin/bash
+# kizos-recovery-boot: pemulihan snapshot dari menu boot (Recovery Boot).
+# Dijalankan kizos-recovery.service HANYA bila parameter kernel
+# "kizos.recovery" ada (entri GRUB "KizOS (Pemulihan Snapshot)").
+# Memulihkan snapshot TERBARU dari /.snapshots ke / dengan pengecualian
+# yang sama persis seperti kizos-snapshot (terutama /home tidak disentuh
+# dan folder snapshot itu sendiri tidak dihapus), lalu komputer menyala
+# ulang sendiri ke sistem yang sudah pulih. Bila tidak ada snapshot,
+# boot diteruskan normal tanpa mengubah apa pun.
+set -u
+LOG=/var/log/kizos-recovery.log
+log() { echo "$@" | tee -a "$LOG" > /dev/console 2>/dev/null || echo "$@"; }
+
+log "=== kizos-recovery-boot $(date '+%Y-%m-%d %H:%M:%S') ==="
+fstype=$(findmnt -no FSTYPE / 2>/dev/null)
+if [ "$fstype" = "overlay" ]; then
+  log "Root sesi live (overlay). Pemulihan dibatalkan, boot diteruskan."
+  exit 0
+fi
+SNAPDIR=/.snapshots
+[ -d "$SNAPDIR" ] || { log "Tidak ada folder snapshot. Boot diteruskan normal."; exit 0; }
+name=$(ls -1 "$SNAPDIR" 2>/dev/null | sort | tail -n 1)
+[ -n "$name" ] && [ -d "$SNAPDIR/$name" ] || { log "Tidak ada snapshot tersimpan. Boot diteruskan normal."; exit 0; }
+
+log "Memulihkan snapshot $name ke sistem..."
+rsync -aHAX --numeric-ids --delete \
+  --exclude=/.snapshots --exclude=/proc --exclude=/sys --exclude=/dev \
+  --exclude=/run --exclude=/tmp --exclude=/mnt --exclude=/media --exclude=/home \
+  --exclude=/var/tmp --exclude=/swapfile --exclude=/lost+found \
+  "$SNAPDIR/$name/" /
+rc=$?
+if [ $rc -ne 0 ]; then
+  log "rsync gagal (kode $rc). Sistem dibiarkan apa adanya, boot diteruskan."
+  exit 0
+fi
+# Tulis penanda SETELAH rsync: berkas log ikut terganti oleh isi snapshot,
+# jadi catatan keberhasilan harus ditambahkan ke berkas hasil pemulihan.
+echo "RECOVERY_OK $name $(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG"
+log "Pemulihan selesai. Menyalakan ulang ke sistem yang sudah pulih..."
+sync
+systemctl reboot || reboot -f

@@ -1,0 +1,8 @@
+{
+  "name": "Kaca Aurora",
+  "mode": "light",
+  "wallpaper": ["#7aa5f8", "#b18cff", "#f7a8c4"],
+  "accent": "#0a84ff",
+  "dockStart": [255, 255, 255, 165],
+  "dockEnd": [255, 255, 255, 130]
+}

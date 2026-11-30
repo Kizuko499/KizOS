@@ -1,0 +1,67 @@
+#!/bin/bash
+# kizos-snapshot: snapshot dan pemulihan sistem KizOS berbasis rsync.
+# Hanya untuk sistem TERPASANG (root bukan overlay live). Snapshot berisi
+# seluruh sistem kecuali /home (data pengguna tidak disentuh), /proc, /sys,
+# /dev, /run, /tmp, dan folder snapshot itu sendiri.
+# Pemakaian (sebagai root): kizos-snapshot create|list|restore <nama>|delete <nama>
+set -u
+SNAPDIR=/.snapshots
+EXCLUDES=(--exclude=/.snapshots --exclude=/proc --exclude=/sys --exclude=/dev
+  --exclude=/run --exclude=/tmp --exclude=/mnt --exclude=/media --exclude=/home
+  --exclude=/var/tmp --exclude=/swapfile --exclude=/lost+found)
+
+die() { echo "KIZOS_SNAP_GAGAL: $1" >&2; exit 1; }
+
+[ "$(id -u)" = "0" ] || die "harus dijalankan sebagai root"
+fstype=$(findmnt -no FSTYPE / 2>/dev/null)
+[ "$fstype" != "overlay" ] || die "snapshot hanya untuk sistem terpasang, bukan sesi live"
+
+cmd=${1:-}
+case "$cmd" in
+  create)
+    mkdir -p "$SNAPDIR"
+    name=$(date +%Y%m%d-%H%M%S)
+    dest="$SNAPDIR/$name"
+    mkdir -p "$dest"
+    echo "Membuat snapshot $name dari / ..."
+    rsync -aHAX --numeric-ids "${EXCLUDES[@]}" / "$dest/" || die "rsync gagal"
+    {
+      echo "nama=$name"
+      echo "tanggal=$(date '+%Y-%m-%d %H:%M:%S %Z')"
+      echo "kernel=$(uname -r)"
+    } > "$dest/KIZOS-SNAPSHOT-INFO"
+    echo "SNAP_OK $name"
+    ;;
+  list)
+    [ -d "$SNAPDIR" ] || exit 0
+    for d in "$SNAPDIR"/*/; do
+      [ -d "$d" ] || continue
+      n=$(basename "$d")
+      sz=$(du -sh "$d" 2>/dev/null | cut -f1)
+      echo "$n $sz"
+    done
+    ;;
+  restore)
+    name=${2:-}
+    [ -n "$name" ] || die "nama snapshot kosong"
+    [ "$name" = "$(basename "$name")" ] || die "nama snapshot tidak sah"
+    src="$SNAPDIR/$name"
+    [ -d "$src" ] || die "snapshot $name tidak ditemukan"
+    echo "Memulihkan sistem dari snapshot $name ..."
+    rsync -aHAX --numeric-ids --delete "${EXCLUDES[@]}" "$src/" / || die "rsync pulih gagal"
+    echo "SNAP_RESTORE_OK $name"
+    echo "Mulai ulang komputer sekarang agar pemulihan berlaku penuh."
+    ;;
+  delete)
+    name=${2:-}
+    [ -n "$name" ] || die "nama snapshot kosong"
+    [ "$name" = "$(basename "$name")" ] || die "nama snapshot tidak sah"
+    [ -d "$SNAPDIR/$name" ] || die "snapshot $name tidak ditemukan"
+    rm -rf "${SNAPDIR:?}/$name"
+    echo "SNAP_DELETED $name"
+    ;;
+  *)
+    echo "Pemakaian: kizos-snapshot create|list|restore <nama>|delete <nama>" >&2
+    exit 2
+    ;;
+esac

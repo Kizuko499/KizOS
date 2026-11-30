@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# kizos-wallpaper — ganti wallpaper KizOS: foto (galeri/file sendiri) atau
+# live wallpaper video. Dipanggil dari KizOS Settings.
+#
+# Cara live wallpaper bekerja (terbukti di VM): mpv diputar biasa, dan
+# aturan aplikasi Openbox untuk jendela bernama "mpv" (decor=no,
+# maximized, layer below, semua desktop) membuatnya menempel sebagai
+# latar. Aturan itu DITAMBAH script ini ke ~/.config/openbox/rc.xml saat
+# live dimulai dan DICABUT lagi saat live dimatikan, supaya pemutaran
+# mpv biasa tidak ikut terpengaruh. xwinwrap tidak dipakai: jendelanya
+# tidak mau fullscreen di stack LXQt/Openbox ini.
+#
+# Perintah:
+#   gallery      pilih dari wallpaper bawaan (foto + contoh live video)
+#   pick-image   pilih berkas gambar sendiri
+#   pick-video   pilih berkas video sendiri (live wallpaper)
+#   stop-live    matikan live wallpaper, kembali ke foto terakhir
+#   restore      (autostart) hidupkan lagi live wallpaper bila dulu aktif
+#
+# Ditulis untuk KizOS. Lisensi: MIT.
+export GSK_RENDERER="${GSK_RENDERER:-cairo}"
+set -u
+
+CONF="$HOME/.config/kizos"
+STATE="$CONF/live-wallpaper.state"
+STATIC_SAVE="$CONF/static-wallpaper"
+PIDFILE="$CONF/live-wallpaper.pid"
+GALLERY_DIR=/usr/share/kizos/wallpapers
+RCXML="$HOME/.config/openbox/rc.xml"
+OB_RULE='    <application name="mpv"><decor>no</decor><layer>below</layer><desktop>all</desktop><maximized>true</maximized><focus>no</focus><skip_taskbar>yes</skip_taskbar><skip_pager>yes</skip_pager></application>'
+mkdir -p "$CONF"
+
+add_rule() {
+    [ -f "$RCXML" ] || return 0
+    if ! grep -q 'application name="mpv"' "$RCXML"; then
+        sed -i "s|</applications>|$OB_RULE\n  </applications>|" "$RCXML"
+    fi
+    openbox --reconfigure >/dev/null 2>&1
+}
+
+remove_rule() {
+    [ -f "$RCXML" ] || return 0
+    if grep -q 'application name="mpv"' "$RCXML"; then
+        sed -i '\|<application name="mpv">|d' "$RCXML"
+        openbox --reconfigure >/dev/null 2>&1
+    fi
+}
+
+stop_live() {
+    if [ -f "$PIDFILE" ]; then
+        kill "$(cat "$PIDFILE")" 2>/dev/null
+        rm -f "$PIDFILE"
+    fi
+    pkill -f 'mpv.*--panscan' 2>/dev/null
+    remove_rule
+    rm -f "$STATE"
+}
+
+set_static() {
+    local file="$1"
+    stop_live
+    echo "$file" > "$STATIC_SAVE"
+    pcmanfm-qt --profile=lxqt --set-wallpaper "$file" >/dev/null 2>&1
+}
+
+start_live() {
+    local file="$1" cur=""
+    if [ -f "$PIDFILE" ]; then
+        kill "$(cat "$PIDFILE")" 2>/dev/null
+        rm -f "$PIDFILE"
+    fi
+    pkill -f 'mpv.*--panscan' 2>/dev/null
+    cur=$(grep -h '^Wallpaper=' "$HOME/.config/pcmanfm-qt/lxqt/settings.conf" 2>/dev/null | head -1 | cut -d= -f2-)
+    [ -n "$cur" ] && echo "$cur" > "$STATIC_SAVE"
+    echo "$file" > "$STATE"
+    add_rule
+    nohup mpv --loop --no-audio --really-quiet --panscan=1.0 "$file" \
+        >/dev/null 2>&1 &
+    echo $! > "$PIDFILE"
+}
+
+apply_choice() {
+    case "$1" in
+        *.mp4|*.mkv|*.webm|*.mov) start_live "$1" ;;
+        *) set_static "$1" ;;
+    esac
+}
+
+case "${1:-}" in
+    gallery)
+        rows=()
+        for f in "$GALLERY_DIR"/*; do
+            [ -f "$f" ] || continue
+            case "$f" in
+                *.mp4) rows+=("$(basename "$f")" "Live Video" "$f") ;;
+                *)     rows+=("$(basename "$f")" "Foto" "$f") ;;
+            esac
+        done
+        for f in /usr/share/backgrounds/kizos-light.jpg /usr/share/backgrounds/kizos-dark.jpg; do
+            [ -f "$f" ] && rows+=("$(basename "$f")" "Foto (bawaan tema)" "$f")
+        done
+        choice=$(zenity --list --title="Galeri Wallpaper KizOS" --width=520 --height=380 \
+            --text="Pilih wallpaper — foto atau live video:" \
+            --column="Nama" --column="Jenis" --column="Path" \
+            --hide-column=3 --print-column=3 "${rows[@]}" 2>/dev/null) || exit 0
+        [ -n "$choice" ] && apply_choice "$choice"
+        ;;
+    pick-image)
+        file=$(zenity --file-selection --title="Pilih Foto Wallpaper" \
+            --file-filter='Gambar | *.jpg *.jpeg *.png *.webp *.bmp' 2>/dev/null) || exit 0
+        [ -n "$file" ] && set_static "$file"
+        ;;
+    pick-video)
+        file=$(zenity --file-selection --title="Pilih Video untuk Live Wallpaper" \
+            --file-filter='Video | *.mp4 *.mkv *.webm *.mov' 2>/dev/null) || exit 0
+        [ -n "$file" ] && start_live "$file"
+        ;;
+    stop-live)
+        last=""
+        [ -f "$STATIC_SAVE" ] && last=$(cat "$STATIC_SAVE")
+        stop_live
+        if [ -n "$last" ] && [ -f "$last" ]; then
+            pcmanfm-qt --profile=lxqt --set-wallpaper "$last" >/dev/null 2>&1
+        fi
+        ;;
+    restore)
+        if [ -f "$STATE" ]; then
+            vid=$(cat "$STATE")
+            [ -f "$vid" ] && start_live "$vid"
+        fi
+        ;;
+    set)
+        [ -n "${2:-}" ] && apply_choice "$2"
+        ;;
+    *)
+        echo "Pakai: kizos-wallpaper {gallery|pick-image|pick-video|stop-live|restore}" >&2
+        exit 1
+        ;;
+esac

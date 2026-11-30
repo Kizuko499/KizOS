@@ -1,0 +1,8 @@
+{
+  "name": "Nebula Ungu",
+  "mode": "dark",
+  "wallpaper": ["#2b1055", "#7b2ff7", "#ff6ec7"],
+  "accent": "#a855f7",
+  "dockStart": [88, 28, 135, 150],
+  "dockEnd": [88, 28, 135, 110]
+}

@@ -1,0 +1,14 @@
+#!/bin/bash
+# KizOS: ganti tema ke Light (WhiteSur-Light + KizMac)
+sed -i 's/^theme=WhiteSurDark$/theme=WhiteSur/' ~/.config/Kvantum/kvantum.kvconfig
+for f in ~/.config/gtk-3.0/settings.ini ~/.config/gtk-4.0/settings.ini; do
+  sed -i 's/WhiteSur-Dark/WhiteSur-Light/; s/^gtk-icon-theme-name=WhiteSur-dark$/gtk-icon-theme-name=WhiteSur/; s/gtk-application-prefer-dark-theme=1/gtk-application-prefer-dark-theme=0/' "$f"
+done
+sed -i 's/icon_theme=WhiteSur-dark$/icon_theme=WhiteSur/' ~/.config/lxqt/lxqt.conf
+sed -i 's/^theme=dark$/theme=light/' ~/.config/lxqt/lxqt.conf
+sed -i 's|<name>KizMac-Dark</name>|<name>KizMac</name>|' ~/.config/openbox/rc.xml
+openbox --reconfigure
+pcmanfm-qt --profile=lxqt --set-wallpaper /usr/share/backgrounds/kizos-light.jpg
+sed -i 's|kizos-dark.jpg|kizos-light.jpg|' ~/.config/pcmanfm-qt/lxqt/settings.conf
+pkill -x lxqt-panel; (lxqt-panel >/dev/null 2>&1 &)
+echo "Tema Light aktif. Aplikasi Qt/GTK yang sudah terbuka perlu dibuka ulang agar ikut berubah."

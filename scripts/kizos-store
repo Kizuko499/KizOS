@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# Renderer GTK dipaksa ke cairo: renderer GL GTK4 bisa gagal menggambar di
+# GPU lemah/VM (jendela tampil kosong) — dialog sederhana tidak butuh GL.
+export GSK_RENDERER="${GSK_RENDERER:-cairo}"
+# kizos-store — App store sederhana KizOS (GUI zenity)
+#
+# Tampilan ala app store: layar Beranda berisi kategori; tiap kategori
+# membuka daftar aplikasi berikon dengan status Terpasang/Belum; memilih
+# aplikasi membuka halaman detail (ikon besar, deskripsi, tombol
+# Install/Uninstall).
+#
+# Katalog mengikuti daftar aplikasi Chris Titus Tech "linutil"
+# (github.com/ChrisTitusTech/linutil, tab Applications), dikurasi hanya
+# yang tersedia sebagai paket RESMI Arch Linux agar install/uninstall
+# bersih lewat pacman. Aplikasi AUR/pihak ketiga tidak dimasukkan.
+# Ikon aplikasi diambil dari tema ikon sistem (WhiteSur) via nama ikon.
+#
+# Ditulis untuk KizOS. Lisensi: MIT.
+
+set -u
+
+# Format katalog: Nama|paket|Kategori|Ikon|Deskripsi singkat
+CATALOG=(
+    "Brave Browser|brave|Browser|brave|Browser bawaan KizOS — cepat & memblokir iklan"
+    "Chromium|chromium|Browser|chromium|Versi open-source Google Chrome"
+    "Firefox|firefox|Browser|firefox|Browser Mozilla"
+    "Vivaldi|vivaldi|Browser|vivaldi|Browser kaya fitur dari tim Opera lama"
+    "Discord|discord|Komunikasi|discord|Chat komunitas & gaming"
+    "Telegram|telegram-desktop|Komunikasi|telegram|Aplikasi Telegram desktop"
+    "Signal|signal-desktop|Komunikasi|signal|Messenger terenkripsi Signal"
+    "Thunderbird|thunderbird|Komunikasi|thunderbird|Email client Mozilla"
+    "GIMP|gimp|Desain & Media|gimp|Editor gambar raster"
+    "Blender|blender|Desain & Media|blender|3D modelling & animasi"
+    "Krita|krita|Desain & Media|krita|Lukis digital & ilustrasi"
+    "Inkscape|inkscape|Desain & Media|inkscape|Editor vektor SVG"
+    "OBS Studio|obs-studio|Desain & Media|com.obsproject.Studio|Rekam layar & streaming"
+    "Audacity|audacity|Desain & Media|audacity|Editor audio"
+    "HandBrake|handbrake|Desain & Media|handbrake|Konversi/transcode video"
+    "Darktable|darktable|Desain & Media|darktable|Pengolah foto RAW"
+    "VLC|vlc|Desain & Media|vlc|Pemutar media serbaguna"
+    "Visual Studio Code|code|Developer|vscode|Editor kode (build open-source Arch)"
+    "Neovim|neovim|Developer|nvim|Editor teks terminal modern"
+    "Meld|meld|Developer|meld|Bandingkan file & folder visual"
+    "Git|git|Developer|git|Version control"
+    "LibreOffice|libreoffice-fresh|Office & PDF|libreoffice-startcenter|Suite office lengkap"
+    "Evince|evince|Office & PDF|org.gnome.Evince|Pembaca PDF GNOME"
+    "Okular|okular|Office & PDF|org.kde.okular|Pembaca dokumen KDE"
+    "Alacritty|alacritty|Terminal|alacritty|Terminal GPU-accelerated"
+    "Kitty|kitty|Terminal|kitty|Terminal kaya fitur"
+    "Ghostty|ghostty|Terminal|utilities-terminal|Terminal modern cepat"
+    "Docker|docker|Utilitas|docker|Container engine"
+    "Flatpak|flatpak|Utilitas|system-software-install|Pasang aplikasi sandbox Flatpak"
+    "Fastfetch|fastfetch|Utilitas|computer|Info sistem bergaya neofetch"
+)
+
+# Format kategori: Nama|Ikon ("Semua Aplikasi" selalu pertama)
+CATEGORIES=(
+    "Semua Aplikasi|system-software-install"
+    "Browser|web-browser"
+    "Komunikasi|mail-client"
+    "Desain & Media|applications-graphics"
+    "Developer|applications-development"
+    "Office & PDF|applications-office"
+    "Terminal|utilities-terminal"
+    "Utilitas|applications-utilities"
+)
+
+is_installed() { pacman -Q "$1" >/dev/null 2>&1; }
+
+# CATATAN ikon: zenity 4 (GTK4) TIDAK bisa menampilkan gambar di kolom
+# daftar --list (fitur pixbuf zenity 3 hilang; nama ikon maupun path berkas
+# sama-sama tampil sebagai teks). Karena itu daftar di Store ini teks
+# bersih tanpa kolom ikon; ikon aplikasi hanya tampil di dialog detail
+# lewat --icon-name. Tampilan store berikon penuh butuh GUI sendiri
+# (rencana: app Qt seperti kizos-island).
+
+run_in_terminal() {
+    # Jalankan perintah pacman di QTerminal agar progres & prompt
+    # password sudo terlihat jelas oleh pengguna.
+    local title="$1"; shift
+    qterminal -e bash -c "$*; echo; echo '— Selesai. Tekan Enter untuk menutup —'; read -r _" \
+        --title "$title" 2>/dev/null
+}
+
+# Hitung "total terpasang" untuk sebuah kategori ("Semua Aplikasi" = semua)
+cat_stats() {
+    local want="$1" total=0 inst=0 entry name pkg cat icon desc
+    for entry in "${CATALOG[@]}"; do
+        IFS='|' read -r name pkg cat icon desc <<< "$entry"
+        if [ "$want" = "Semua Aplikasi" ] || [ "$cat" = "$want" ]; then
+            total=$((total+1))
+            is_installed "$pkg" && inst=$((inst+1))
+        fi
+    done
+    echo "$total aplikasi • $inst terpasang"
+}
+
+# Layar Beranda: daftar kategori. Mencetak nama kategori terpilih.
+home_screen() {
+    local rows=() entry cname cicon
+    for entry in "${CATEGORIES[@]}"; do
+        IFS='|' read -r cname cicon <<< "$entry"
+        rows+=("$cname" "$(cat_stats "$cname")" "$cname")
+    done
+    zenity --list --title="KizOS Store" --width=640 --height=520 \
+        --text="<b>Selamat datang di KizOS Store</b>\nKatalog mengikuti Chris Titus Tech — linutil (paket resmi Arch Linux).\nPilih kategori untuk menjelajahi aplikasi:" \
+        --column="Kategori" --column="Isi" --column="Kunci" \
+        --hide-column=3 --print-column=3 \
+        "${rows[@]}" 2>/dev/null
+}
+
+# Halaman detail satu aplikasi. $1 = nama paket.
+# Return 0 = kembali ke daftar kategori, 1 = keluar dari Store.
+app_detail() {
+    local want="$1" entry name pkg cat icon desc
+    local sel_name="" sel_cat="" sel_icon="" sel_desc=""
+    for entry in "${CATALOG[@]}"; do
+        IFS='|' read -r name pkg cat icon desc <<< "$entry"
+        if [ "$pkg" = "$want" ]; then
+            sel_name="$name"; sel_cat="$cat"; sel_icon="$icon"; sel_desc="$desc"
+        fi
+    done
+    [ -n "$sel_name" ] || return 0
+
+    if is_installed "$want"; then
+        if zenity --question --title="KizOS Store — $sel_name" --width=440 \
+            --icon-name="$sel_icon" \
+            --text="<b><big>$sel_name</big></b>\n$sel_cat\n\n$sel_desc\n\nStatus: <b>Terpasang</b>\nPaket: $want" \
+            --ok-label="Uninstall" --cancel-label="Kembali" 2>/dev/null; then
+            run_in_terminal "Uninstall $sel_name" "sudo pacman -Rns --noconfirm $want"
+        fi
+    else
+        if zenity --question --title="KizOS Store — $sel_name" --width=440 \
+            --icon-name="$sel_icon" \
+            --text="<b><big>$sel_name</big></b>\n$sel_cat\n\n$sel_desc\n\nStatus: <b>Belum terpasang</b>\nPaket: $want" \
+            --ok-label="Install" --cancel-label="Kembali" 2>/dev/null; then
+            run_in_terminal "Install $sel_name" "sudo pacman -Sy --needed --noconfirm $want"
+        fi
+    fi
+    return 0
+}
+
+# Daftar aplikasi dalam satu kategori. $1 = nama kategori.
+# Return 0 = kembali ke Beranda, 1 = keluar dari Store.
+app_list() {
+    local want="$1"
+    while true; do
+        local rows=() entry name pkg cat icon desc status choice
+        for entry in "${CATALOG[@]}"; do
+            IFS='|' read -r name pkg cat icon desc <<< "$entry"
+            if [ "$want" = "Semua Aplikasi" ] || [ "$cat" = "$want" ]; then
+                if is_installed "$pkg"; then status="Terpasang"; else status="Belum"; fi
+                rows+=("$name" "$status" "$desc" "$pkg")
+            fi
+        done
+        choice=$(zenity --list --title="KizOS Store — $want" --width=680 --height=520 \
+            --text="Pilih aplikasi untuk melihat detail, install, atau uninstall:" \
+            --column="Aplikasi" --column="Status" --column="Deskripsi" --column="Paket" \
+            --hide-column=4 --print-column=4 \
+            "${rows[@]}" 2>/dev/null) || return 0
+        [ -n "$choice" ] || return 0
+        app_detail "$choice"
+    done
+}
+
+while true; do
+    SEL_CAT=$(home_screen) || exit 0
+    [ -n "$SEL_CAT" ] || exit 0
+    app_list "$SEL_CAT"
+done

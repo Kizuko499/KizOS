@@ -1,0 +1,6 @@
+[Unit]
+Description=KizOS Night Light, periksa jadwal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kizos-nightlight tick

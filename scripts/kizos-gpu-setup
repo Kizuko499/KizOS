@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# kizos-gpu-setup — Deteksi GPU otomatis & pemasangan driver KizOS
+#
+# Cara kerja:
+#   - Live session  : hanya deteksi + laporan (tidak memasang apa pun).
+#   - Sistem terinstal, boot pertama: deteksi GPU lalu pasang driver yang tepat:
+#       NVIDIA Turing+ (RTX 20/30/40/50, GTX 16) -> nvidia-open (repo resmi Arch)
+#       NVIDIA Maxwell/Pascal (GTX 9xx/10xx)     -> tetap Nouveau (aman),
+#                                                   panduan driver legacy dicatat di laporan
+#       Intel / AMD saja                          -> Mesa (sudah terpasang di ISO)
+#   - Hybrid (iGPU + NVIDIA): driver NVIDIA dipasang, PRIME Render Offload
+#     tersedia lewat perintah `prime-run` (paket nvidia-prime).
+#   - Fail-safe: nouveau TIDAK di-blacklist sebelum driver proprietary
+#     berhasil terpasang DAN initramfs terbangun ulang. Kegagalan apa pun
+#     membatalkan perubahan dan dicoba lagi pada boot berikutnya.
+#
+# Pemakaian: kizos-gpu-setup [--report]
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/bin
+
+STATE_DIR=/var/lib/kizos
+STAMP="$STATE_DIR/gpu-setup.done"
+LOG_FILE=/var/log/kizos-gpu-setup.log
+REPORT_FILE="$STATE_DIR/gpu-report.txt"
+MODPROBE_NVIDIA=/etc/modprobe.d/kizos-nvidia.conf
+MODPROBE_BLACKLIST=/etc/modprobe.d/kizos-blacklist-nouveau.conf
+REPORT_ONLY=0
+[ "${1:-}" = "--report" ] && REPORT_ONLY=1
+
+mkdir -p "$STATE_DIR" 2>/dev/null || true
+log() { echo "[$(date '+%F %T')] $*" | tee -a "$LOG_FILE"; }
+
+is_live() {
+    [ -d /run/archiso ] && return 0
+    [ "$(findmnt -no FSTYPE / 2>/dev/null)" = "overlay" ] && return 0
+    return 1
+}
+
+# --- Deteksi -------------------------------------------------------------
+HAS_NVIDIA=0; NVIDIA_GEN=""; NVIDIA_NAME=""
+HAS_INTEL=0; HAS_AMD=0; GPU_LIST=""
+
+classify_nvidia() {
+    # $1 = nama perangkat (tanpa vendor), $2 = device id hex (tanpa 0x)
+    local name="$1" id="$2" n
+    n=$(echo "$name" | tr 'a-z' 'A-Z')
+    if echo "$n" | grep -qE 'RTX|GTX 16[0-9][0-9]|TITAN RTX|TESLA T4|QUADRO T[0-9]|RTX A[0-9]'; then
+        echo modern; return
+    fi
+    if echo "$n" | grep -qE 'GTX (9[0-9][0-9]|10[0-9][0-9])|GTX [0-9]{3}|TITAN X|QUADRO M[0-9]|QUADRO K[0-9]'; then
+        echo legacy; return
+    fi
+    # Cadangan: rentang device-id PCI per arsitektur
+    case "$id" in
+        1e[0-9a-f][0-9a-f]|1f[0-9a-f][0-9a-f]|2[0-9a-f][0-9a-f][0-9a-f]) echo modern ;;
+        0f[0-9a-f][0-9a-f]|1[0-9a-c][0-9a-f][0-9a-f]|17[0-9a-f][0-9a-f]|18[0-9a-f][0-9a-f]) echo legacy ;;
+        *) echo unknown ;;
+    esac
+}
+
+detect() {
+    local line cls name id
+    while IFS= read -r line; do
+        [ -z "$line" ] && continue
+        GPU_LIST="${GPU_LIST}${line}"$'\n'
+        if echo "$line" | grep -q '\[10de:'; then
+            HAS_NVIDIA=1
+            name=$(echo "$line" | sed -E 's/.*NVIDIA Corporation +//; s/ *\[10de:[0-9a-f]+\].*//')
+            id=$(echo "$line" | grep -oE '\[10de:[0-9a-f]+\]' | tr -d '[]' | cut -d: -f2)
+            NVIDIA_NAME="$name"
+            NVIDIA_GEN=$(classify_nvidia "$name" "$id")
+        elif echo "$line" | grep -q '\[8086:'; then
+            HAS_INTEL=1
+        elif echo "$line" | grep -q '\[1002:'; then
+            HAS_AMD=1
+        fi
+    done <<EOF
+$(lspci -nn 2>/dev/null | grep -E '\[(0300|0302|0380)\]')
+EOF
+}
+
+write_report() {
+    {
+        echo "=== Laporan GPU KizOS — $(date '+%F %T') ==="
+        echo "--- Perangkat tampil (lspci) ---"
+        printf '%s' "${GPU_LIST:-tidak ada GPU terdeteksi}"
+        echo "--- Ringkasan ---"
+        [ "$HAS_INTEL" = 1 ] && echo "Intel iGPU : terdeteksi (driver Mesa)"
+        [ "$HAS_AMD" = 1 ] && echo "AMD GPU    : terdeteksi (driver Mesa)"
+        if [ "$HAS_NVIDIA" = 1 ]; then
+            echo "NVIDIA     : $NVIDIA_NAME (generasi: ${NVIDIA_GEN:-tidak dikenal})"
+            case "$NVIDIA_GEN" in
+                modern) echo "Rencana    : driver nvidia-open dari repo resmi Arch" ;;
+                legacy) echo "Rencana    : tetap Nouveau (aman). Driver proprietary legacy"
+                        echo "             nvidia-580xx-dkms tersedia manual lewat AUR." ;;
+                *)      echo "Rencana    : generasi tak dikenal — tetap Nouveau (aman)." ;;
+            esac
+            if [ "$HAS_INTEL" = 1 ] || [ "$HAS_AMD" = 1 ]; then
+                echo "Mode       : hybrid — PRIME Render Offload via perintah prime-run"
+            fi
+        fi
+        [ "$HAS_NVIDIA" = 0 ] && [ "$HAS_INTEL" = 0 ] && [ "$HAS_AMD" = 0 ] && \
+            echo "Rencana    : fallback modesetting generik (VM / GPU tak dikenal)"
+    } | tee "$REPORT_FILE"
+}
+
+wait_network() {
+    if command -v nm-online >/dev/null 2>&1; then
+        nm-online -q -t 90 && return 0
+    fi
+    local i
+    for i in $(seq 1 30); do
+        ping -c1 -W2 archlinux.org >/dev/null 2>&1 && return 0
+        sleep 3
+    done
+    return 1
+}
+
+rollback_nvidia() {
+    log "Membatalkan konfigurasi NVIDIA (fail-safe: kembali ke Nouveau)."
+    rm -f "$MODPROBE_NVIDIA" "$MODPROBE_BLACKLIST"
+    mkinitcpio -P >/dev/null 2>&1 || true
+}
+
+install_nvidia() {
+    log "Memasang driver NVIDIA (nvidia-open) untuk: $NVIDIA_NAME"
+    local pkgs="nvidia-open nvidia-utils nvidia-settings"
+    pacman -Si lib32-nvidia-utils >/dev/null 2>&1 && pkgs="$pkgs lib32-nvidia-utils"
+    if ! pacman -Sy --noconfirm --needed $pkgs >>"$LOG_FILE" 2>&1; then
+        log "GAGAL: pacman tidak berhasil memasang driver. Sistem tetap di Nouveau."
+        return 1
+    fi
+    printf 'options nvidia-drm modeset=1 fbdev=1\n' > "$MODPROBE_NVIDIA"
+    printf 'blacklist nouveau\noptions nouveau modeset=0\n' > "$MODPROBE_BLACKLIST"
+    if ! grep -q 'nvidia_drm' /etc/mkinitcpio.conf; then
+        sed -i -E 's/^MODULES=\((.*)\)/MODULES=(\1 nvidia nvidia_modeset nvidia_uvm nvidia_drm)/' /etc/mkinitcpio.conf
+    fi
+    if ! mkinitcpio -P >>"$LOG_FILE" 2>&1; then
+        log "GAGAL: mkinitcpio gagal. Membatalkan agar boot berikutnya tetap aman."
+        sed -i -E 's/ ?nvidia nvidia_modeset nvidia_uvm nvidia_drm//' /etc/mkinitcpio.conf
+        rollback_nvidia
+        return 1
+    fi
+    log "Driver NVIDIA terpasang. Aktif penuh setelah reboot."
+    return 0
+}
+
+main() {
+    detect
+    write_report | tee -a "$LOG_FILE"
+
+    if [ "$REPORT_ONLY" = 1 ]; then
+        log "Mode laporan saja (--report). Tidak ada perubahan."
+        return 0
+    fi
+    if is_live; then
+        log "Live session terdeteksi — mode laporan, pemasangan ditunda sampai sistem terinstal."
+        return 0
+    fi
+    if [ -f "$STAMP" ]; then
+        log "Sudah pernah dijalankan ($STAMP ada). Lewati."
+        return 0
+    fi
+
+    if [ "$HAS_NVIDIA" = 1 ] && [ "$NVIDIA_GEN" = "modern" ]; then
+        if ! wait_network; then
+            log "Tidak ada jaringan. Pemasangan driver ditunda ke boot berikutnya."
+            return 0
+        fi
+        if install_nvidia; then
+            touch "$STAMP"
+        else
+            log "Pemasangan gagal — akan dicoba lagi pada boot berikutnya."
+            return 0
+        fi
+    else
+        # Intel/AMD saja, NVIDIA legacy, atau tak dikenal: Mesa/Nouveau sudah cukup.
+        touch "$STAMP"
+        log "Tidak perlu pemasangan driver tambahan. Selesai."
+    fi
+    return 0
+}
+
+main "$@"
+exit 0

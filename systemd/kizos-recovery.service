@@ -1,0 +1,16 @@
+[Unit]
+Description=KizOS Recovery Boot (pulihkan snapshot terakhir dari menu boot)
+ConditionKernelCommandLine=kizos.recovery
+DefaultDependencies=no
+After=local-fs.target systemd-remount-fs.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kizos-recovery-boot
+TimeoutStartSec=0
+StandardOutput=journal+console
+
+[Install]
+WantedBy=sysinit.target

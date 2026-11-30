@@ -1,0 +1,26 @@
+CARA MEMBUAT TEMA KizOS SENDIRI
+================================
+
+1. Rombak berkas tema-contoh.json di folder ini. Penjelasan tiap kunci:
+
+   name       Nama tema kamu. Muncul di Pengaturan > Tampilan > Template Tema.
+   mode       "light" untuk mode terang, "dark" untuk mode gelap.
+   wallpaper  Dua atau tiga warna hex untuk gradasi wallpaper, dari pojok
+              kiri atas ke kanan bawah. Contoh: "#1e3a8a".
+   accent     Satu warna hex untuk aksen: tab aktif Dynamic Island, ring
+              Pomodoro, dan tombol aksen. Contoh: "#8b5cf6".
+   dockStart  Warna bar dock bagian atas, format [merah, hijau, biru, alfa],
+              tiap angka 0 sampai 255. Alfa mengatur tembus pandang kaca:
+              255 padat penuh, sekitar 130-170 kaca tembus, 0 tak terlihat.
+   dockEnd    Warna bar dock bagian bawah, format sama dengan dockStart.
+
+2. Simpan berkasnya. Nama berkas bebas, akhiran wajib .json.
+
+3. Buka Pengaturan KizOS > Tampilan > Template Tema, tekan Impor Tema,
+   lalu pilih berkas json kamu.
+
+4. Tema kamu muncul sebagai kartu bertanda Buatanmu. Tekan Terapkan.
+
+Catatan: berkas tema yang rusak atau kurang warna akan ditolak dengan
+penjelasan. Tema bawaan tidak bisa dihapus, tema buatanmu tersimpan di
+~/.local/share/kizos/themes dan bisa ditimpa dengan mengimpor nama yang sama.

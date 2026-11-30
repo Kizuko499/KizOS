@@ -1,0 +1,8 @@
+{
+  "name": "Senja Tropis",
+  "mode": "light",
+  "wallpaper": ["#ff9966", "#ff5e62", "#845ec2"],
+  "accent": "#ff6b35",
+  "dockStart": [255, 255, 255, 165],
+  "dockEnd": [255, 255, 255, 130]
+}

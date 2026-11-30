@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# prime-run — Jalankan aplikasi dengan GPU NVIDIA (PRIME Render Offload)
+# Skrip orisinal KizOS (setara fungsi paket nvidia-prime, tanpa dependensi
+# nvidia-utils yang besar). Pemakaian: prime-run <aplikasi> [argumen...]
+exec env __NV_PRIME_RENDER_OFFLOAD=1 \
+         __GLX_VENDOR_LIBRARY_NAME=nvidia \
+         __VK_LAYER_NV_optimus=NVIDIA_only \
+         DRI_PRIME=1 "$@"

@@ -1,0 +1,16 @@
+KizOS — Third-Party Notices
+============================
+
+LordOS (https://github.com/lordbasex/LordOS) — MIT License
+-----------------------------------------------------------
+The design language of KizOS v0.7 (top bar proportions and translucency,
+design tokens: accent #0a84ff, text #1d1d1f, sidebar #f3f3f6, panel
+rgba(246,246,248,0.78), blur strength) and the feature concepts of the
+Cleaner and the Notification Center follow LordOS's published theme
+tokens and app concepts. LordOS is built on a different stack (its own
+Wayland compositor and a React/QuickJS UI engine), so no LordOS code
+runs in KizOS: every KizOS app is an original native Qt implementation
+inspired by that design. Copyright (c) LordOS contributors. MIT License.
+
+WhiteSur GTK/icon theme, McMojave cursors — vinceliuice (GPL, themes only,
+as permitted by the KizOS project's theme exception).

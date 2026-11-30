@@ -1,0 +1,8 @@
+{
+  "name": "Tema Buatanku",
+  "mode": "dark",
+  "wallpaper": ["#1e3a8a", "#7c3aed", "#ec4899"],
+  "accent": "#8b5cf6",
+  "dockStart": [30, 27, 75, 150],
+  "dockEnd": [30, 27, 75, 110]
+}
