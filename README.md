@@ -9,7 +9,7 @@
 
 **KizOS** is a desktop operating system based on Arch Linux. It pairs the lightweight LXQt desktop with a real Liquid Glass look, a Dynamic Island at the top of the screen, a full set of original Qt6 applications, a snapshot and recovery system that works even when the desktop cannot start, and a Windows app runner built on Wine.
 
-KizOS was designed, built, and tested end to end by **Ahmad Fikri** ([Kizuko499](https://github.com/Kizuko499)), a student at MAN 2 Rembang, Indonesia, as a final project.
+KizOS was designed, built, and tested end to end by Kizuko499.
 
 **Final version in this repository: v1.6.1 (29 November 2026).**
 
